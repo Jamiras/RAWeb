@@ -2,6 +2,7 @@ import userEvent from '@testing-library/user-event';
 
 import { render, screen } from '@/test';
 import {
+  createAchievement,
   createEmulator,
   createGame,
   createGameHash,
@@ -16,20 +17,21 @@ describe('Component: TicketPropertiesPanel', () => {
   it('renders without crashing', () => {
     // ARRANGE
     const { container } = render<App.Platform.Data.TicketShowPageProps>(<TicketPropertiesPanel />, {
-      pageProps: { leaderboard: null, ticket: createTicketListEntry() },
+      pageProps: { can: {}, leaderboard: null, ticket: createTicketListEntry() },
     });
 
     // ASSERT
     expect(container).toBeTruthy();
   });
 
-  it('given the achievement has no maintainer, identifies the author as the developer', () => {
+  it('given an achievement without a maintainer, the author is shown as the developer', () => {
     // ARRANGE
     render<App.Platform.Data.TicketShowPageProps>(<TicketPropertiesPanel />, {
       pageProps: {
+        achievement: createAchievement({ developer: createUser({ displayName: 'CoreDev' }) }),
+        can: {},
         leaderboard: null,
-        ticket: createTicketListEntry({ author: createUser({ displayName: 'CoreDev' }) }),
-        hasMaintainer: false,
+        ticket: createTicketListEntry(),
       },
     });
 
@@ -39,28 +41,47 @@ describe('Component: TicketPropertiesPanel', () => {
     expect(screen.queryByRole('rowheader', { name: 'Maintainer' })).not.toBeInTheDocument();
   });
 
-  it('given the achievement has an assigned maintainer, identifies the author as the maintainer', () => {
+  it('given an achievement with a maintainer, that maintainer is shown instead of the author', () => {
     // ARRANGE
     render<App.Platform.Data.TicketShowPageProps>(<TicketPropertiesPanel />, {
       pageProps: {
+        achievement: createAchievement({ developer: createUser({ displayName: 'CoreDev' }) }),
+        can: {},
         leaderboard: null,
-        ticket: createTicketListEntry({ author: createUser({ displayName: 'CoreDev' }) }),
-        hasMaintainer: true,
+        maintainer: createUser({ displayName: 'Keeper' }),
+        ticket: createTicketListEntry(),
       },
     });
 
     // ASSERT
     expect(screen.getByRole('rowheader', { name: 'Maintainer' })).toBeVisible();
-    expect(screen.queryByRole('rowheader', { name: 'Developer' })).not.toBeInTheDocument();
+    expect(screen.getByRole('link', { name: /Keeper/i })).toBeVisible();
+    expect(screen.queryByRole('link', { name: /CoreDev/i })).not.toBeInTheDocument();
   });
 
-  it('given a "gone" author, displays the deleted user attribution', () => {
+  it('given a leaderboard ticket, the leaderboard developer is shown as the developer', () => {
     // ARRANGE
     render<App.Platform.Data.TicketShowPageProps>(<TicketPropertiesPanel />, {
       pageProps: {
+        can: {},
+        leaderboard: createLeaderboard({ developer: createUser({ displayName: 'BoardDev' }) }),
+        ticket: createTicketListEntry({ ticketableType: 'leaderboard' }),
+      },
+    });
+
+    // ASSERT
+    expect(screen.getByRole('rowheader', { name: 'Developer' })).toBeVisible();
+    expect(screen.getByRole('link', { name: /BoardDev/i })).toBeVisible();
+  });
+
+  it('given a "gone" developer, the deleted user attribution is shown', () => {
+    // ARRANGE
+    render<App.Platform.Data.TicketShowPageProps>(<TicketPropertiesPanel />, {
+      pageProps: {
+        achievement: createAchievement({ developer: undefined }),
+        can: {},
         leaderboard: null,
-        ticket: createTicketListEntry({ author: null }),
-        hasMaintainer: false,
+        ticket: createTicketListEntry(),
       },
     });
 
@@ -68,10 +89,93 @@ describe('Component: TicketPropertiesPanel', () => {
     expect(screen.getByText('Deleted user')).toBeVisible();
   });
 
+  it('given a ticket still with its maintainer, no claimant row appears', () => {
+    // ARRANGE
+    render<App.Platform.Data.TicketShowPageProps>(<TicketPropertiesPanel />, {
+      pageProps: {
+        achievement: createAchievement(),
+        can: {},
+        leaderboard: null,
+        ticket: createTicketListEntry({ isClaimed: false }),
+      },
+    });
+
+    // ASSERT
+    expect(screen.queryByRole('rowheader', { name: 'Claimed by' })).not.toBeInTheDocument();
+  });
+
+  it('given a claimed ticket, the claimant and the expiry date are shown', () => {
+    // ARRANGE
+    render<App.Platform.Data.TicketShowPageProps>(<TicketPropertiesPanel />, {
+      pageProps: {
+        achievement: createAchievement({ developer: createUser({ displayName: 'CoreDev' }) }),
+        can: {},
+        claimExpiresAt: '2026-11-21T12:00:00Z',
+        leaderboard: null,
+        ticket: createTicketListEntry({
+          assignee: createUser({ displayName: 'Batman' }),
+          isClaimed: true,
+        }),
+      },
+    });
+
+    // ASSERT
+    expect(screen.getByRole('rowheader', { name: 'Claimed by' })).toBeVisible();
+    expect(screen.getByRole('link', { name: /Batman/i })).toBeVisible();
+    expect(screen.getByText('Claim expires Nov 21, 2026')).toBeVisible();
+  });
+
+  it('given a claimed ticket waiting on the reporter, no expiry date appears', () => {
+    // ARRANGE
+    render<App.Platform.Data.TicketShowPageProps>(<TicketPropertiesPanel />, {
+      pageProps: {
+        achievement: createAchievement(),
+        can: {},
+        leaderboard: null,
+        ticket: createTicketListEntry({ isClaimed: true, state: 'request' }),
+      },
+    });
+
+    // ASSERT
+    expect(screen.getByRole('rowheader', { name: 'Claimed by' })).toBeVisible();
+    expect(screen.queryByText(/claim expires/i)).not.toBeInTheDocument();
+  });
+
+  it('given the viewer can claim an unclaimed ticket, the claim button is shown', () => {
+    // ARRANGE
+    render<App.Platform.Data.TicketShowPageProps>(<TicketPropertiesPanel />, {
+      pageProps: {
+        achievement: createAchievement(),
+        can: { claimTicket: true },
+        leaderboard: null,
+        ticket: createTicketListEntry({ isClaimed: false }),
+      },
+    });
+
+    // ASSERT
+    expect(screen.getByRole('button', { name: 'Claim ticket' })).toBeVisible();
+  });
+
+  it('given the viewer holds the claim, the button to release the claim is shown', () => {
+    // ARRANGE
+    render<App.Platform.Data.TicketShowPageProps>(<TicketPropertiesPanel />, {
+      pageProps: {
+        achievement: createAchievement(),
+        can: { releaseTicketClaim: true },
+        leaderboard: null,
+        ticket: createTicketListEntry({ isClaimed: true }),
+      },
+    });
+
+    // ASSERT
+    expect(screen.getByRole('button', { name: 'Release claim' })).toBeVisible();
+  });
+
   it('given an emulator with version information, displays the name and version together', () => {
     // ARRANGE
     render<App.Platform.Data.TicketShowPageProps>(<TicketPropertiesPanel />, {
       pageProps: {
+        can: {},
         leaderboard: null,
         ticket: createTicketListEntry({
           emulator: createEmulator({ name: 'RetroArch' }),
@@ -88,6 +192,7 @@ describe('Component: TicketPropertiesPanel', () => {
     // ARRANGE
     render<App.Platform.Data.TicketShowPageProps>(<TicketPropertiesPanel />, {
       pageProps: {
+        can: {},
         leaderboard: null,
         ticket: createTicketListEntry({
           emulator: createEmulator({ name: 'RetroArch' }),
@@ -104,6 +209,7 @@ describe('Component: TicketPropertiesPanel', () => {
     // ARRANGE
     render<App.Platform.Data.TicketShowPageProps>(<TicketPropertiesPanel />, {
       pageProps: {
+        can: {},
         leaderboard: null,
         ticket: createTicketListEntry({
           emulator: null,
@@ -120,7 +226,11 @@ describe('Component: TicketPropertiesPanel', () => {
   it('given an emulator core, displays the core row', () => {
     // ARRANGE
     render<App.Platform.Data.TicketShowPageProps>(<TicketPropertiesPanel />, {
-      pageProps: { leaderboard: null, ticket: createTicketListEntry({ emulatorCore: 'snes9x' }) },
+      pageProps: {
+        can: {},
+        leaderboard: null,
+        ticket: createTicketListEntry({ emulatorCore: 'snes9x' }),
+      },
     });
 
     // ASSERT
@@ -131,7 +241,11 @@ describe('Component: TicketPropertiesPanel', () => {
   it('given no emulator core, omits the core row', () => {
     // ARRANGE
     render<App.Platform.Data.TicketShowPageProps>(<TicketPropertiesPanel />, {
-      pageProps: { leaderboard: null, ticket: createTicketListEntry({ emulatorCore: null }) },
+      pageProps: {
+        can: {},
+        leaderboard: null,
+        ticket: createTicketListEntry({ emulatorCore: null }),
+      },
     });
 
     // ASSERT
@@ -142,6 +256,7 @@ describe('Component: TicketPropertiesPanel', () => {
     // ARRANGE
     render<App.Platform.Data.TicketShowPageProps>(<TicketPropertiesPanel />, {
       pageProps: {
+        can: {},
         leaderboard: null,
         ticket: createTicketListEntry({
           game: createGame({ id: 654 }),
@@ -165,6 +280,7 @@ describe('Component: TicketPropertiesPanel', () => {
     // ARRANGE
     render<App.Platform.Data.TicketShowPageProps>(<TicketPropertiesPanel />, {
       pageProps: {
+        can: {},
         leaderboard: null,
         ticket: createTicketListEntry({
           gameHash: createGameHash({
@@ -186,6 +302,7 @@ describe('Component: TicketPropertiesPanel', () => {
     // ARRANGE
     render<App.Platform.Data.TicketShowPageProps>(<TicketPropertiesPanel />, {
       pageProps: {
+        can: {},
         leaderboard: null,
         ticket: createTicketListEntry({
           gameHash: createGameHash({ md5: '0123456789abcdef0123456789abcdef', name: null }),
@@ -202,6 +319,7 @@ describe('Component: TicketPropertiesPanel', () => {
     // ARRANGE
     render<App.Platform.Data.TicketShowPageProps>(<TicketPropertiesPanel />, {
       pageProps: {
+        can: {},
         leaderboard: null,
         ticket: createTicketListEntry({ emulator: createEmulator(), gameHash: null }),
       },
@@ -215,7 +333,7 @@ describe('Component: TicketPropertiesPanel', () => {
   it('given a hardcore ticket flag, displays hardcore mode', () => {
     // ARRANGE
     render<App.Platform.Data.TicketShowPageProps>(<TicketPropertiesPanel />, {
-      pageProps: { leaderboard: null, ticket: createTicketListEntry({ hardcore: true }) },
+      pageProps: { can: {}, leaderboard: null, ticket: createTicketListEntry({ hardcore: true }) },
     });
 
     // ASSERT
@@ -225,7 +343,7 @@ describe('Component: TicketPropertiesPanel', () => {
   it('given a casual ticket, displays casual mode', () => {
     // ARRANGE
     render<App.Platform.Data.TicketShowPageProps>(<TicketPropertiesPanel />, {
-      pageProps: { leaderboard: null, ticket: createTicketListEntry({ hardcore: false }) },
+      pageProps: { can: {}, leaderboard: null, ticket: createTicketListEntry({ hardcore: false }) },
     });
 
     // ASSERT
@@ -235,7 +353,7 @@ describe('Component: TicketPropertiesPanel', () => {
   it('given an older ticket with no recorded mode, omits the mode row', () => {
     // ARRANGE
     render<App.Platform.Data.TicketShowPageProps>(<TicketPropertiesPanel />, {
-      pageProps: { leaderboard: null, ticket: createTicketListEntry({ hardcore: null }) },
+      pageProps: { can: {}, leaderboard: null, ticket: createTicketListEntry({ hardcore: null }) },
     });
 
     // ASSERT
@@ -324,7 +442,7 @@ describe('Component: TicketPropertiesPanel', () => {
   it('given an older ticket with no recorded trigger version, omits both logic version rows', () => {
     // ARRANGE
     render<App.Platform.Data.TicketShowPageProps>(<TicketPropertiesPanel />, {
-      pageProps: { leaderboard: null, ticket: createTicketListEntry() },
+      pageProps: { can: {}, leaderboard: null, ticket: createTicketListEntry() },
     });
 
     // ASSERT
@@ -332,10 +450,57 @@ describe('Component: TicketPropertiesPanel', () => {
     expect(screen.queryByText('Current logic')).not.toBeInTheDocument();
   });
 
+  it('given an old achievement ticket and a user with logic viewing permission, links to the current logic in a new tab', () => {
+    // ARRANGE
+    render<App.Platform.Data.TicketShowPageProps>(<TicketPropertiesPanel />, {
+      pageProps: {
+        leaderboard: null,
+        ticket: createTicketListEntry({ ticketableId: 88, ticketableType: 'achievement' }),
+        can: { viewAchievementLogic: true },
+      },
+    });
+
+    // ASSERT
+    const viewLogicLink = screen.getByRole('link', { name: 'View logic' });
+    expect(viewLogicLink).toHaveAttribute('href', '/manage/achievements/88/logic');
+    expect(viewLogicLink).toHaveAttribute('target', '_blank');
+  });
+
+  it('given an old achievement ticket and a user without logic viewing permission, does not link to the logic', () => {
+    // ARRANGE
+    render<App.Platform.Data.TicketShowPageProps>(<TicketPropertiesPanel />, {
+      pageProps: {
+        leaderboard: null,
+        ticket: createTicketListEntry({ ticketableId: 88, ticketableType: 'achievement' }),
+        can: {},
+      },
+    });
+
+    // ASSERT
+    expect(screen.queryByRole('link', { name: 'View logic' })).not.toBeInTheDocument();
+  });
+
+  it('given a recorded logic version and a user with logic viewing permission, does not add a separate View logic row', () => {
+    // ARRANGE
+    render<App.Platform.Data.TicketShowPageProps>(<TicketPropertiesPanel />, {
+      pageProps: {
+        leaderboard: null,
+        ticket: createTicketListEntry({ ticketableId: 88, ticketableType: 'achievement' }),
+        can: { viewAchievementLogic: true },
+        reportedTriggerVersion: 5,
+        currentTriggerVersion: 6,
+      },
+    });
+
+    // ASSERT
+    expect(screen.queryByRole('link', { name: 'View logic' })).not.toBeInTheDocument();
+  });
+
   it('given a leaderboard with a configured format, displays the format label', () => {
     // ARRANGE
     render<App.Platform.Data.TicketShowPageProps>(<TicketPropertiesPanel />, {
       pageProps: {
+        can: {},
         leaderboard: createLeaderboard({ format: 'SCORE' }),
         ticket: createTicketListEntry({ ticketableType: 'leaderboard' }),
       },
@@ -350,6 +515,7 @@ describe('Component: TicketPropertiesPanel', () => {
     // ARRANGE
     render<App.Platform.Data.TicketShowPageProps>(<TicketPropertiesPanel />, {
       pageProps: {
+        can: {},
         leaderboard: createLeaderboard({ rankAsc: true }),
         ticket: createTicketListEntry({ ticketableType: 'leaderboard' }),
       },
@@ -364,6 +530,7 @@ describe('Component: TicketPropertiesPanel', () => {
     // ARRANGE
     render<App.Platform.Data.TicketShowPageProps>(<TicketPropertiesPanel />, {
       pageProps: {
+        can: {},
         leaderboard: createLeaderboard({ rankAsc: false }),
         ticket: createTicketListEntry({ ticketableType: 'leaderboard' }),
       },
@@ -377,6 +544,7 @@ describe('Component: TicketPropertiesPanel', () => {
     // ARRANGE
     render<App.Platform.Data.TicketShowPageProps>(<TicketPropertiesPanel />, {
       pageProps: {
+        can: {},
         leaderboard: null,
         ticket: createTicketListEntry({ ticketableType: 'achievement' }),
       },

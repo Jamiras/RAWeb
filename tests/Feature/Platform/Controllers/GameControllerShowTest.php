@@ -1699,13 +1699,13 @@ describe('Open Tickets Props', function () {
         Ticket::factory()->create([
             'ticketable_id' => $publishedAchievement->id,
             'reporter_id' => $reporter->id,
-            'ticketable_author_id' => $developer->id,
+            'assignee_id' => $developer->id,
             'state' => TicketState::Open,
         ]);
         Ticket::factory()->create([
             'ticketable_id' => $unpublishedAchievement->id,
             'reporter_id' => $reporter->id,
-            'ticketable_author_id' => $developer->id,
+            'assignee_id' => $developer->id,
             'state' => TicketState::Open,
         ]);
 
@@ -1745,19 +1745,19 @@ describe('Open Tickets Props', function () {
         Ticket::factory()->create([
             'ticketable_id' => $publishedAchievement->id,
             'reporter_id' => $reporter->id,
-            'ticketable_author_id' => $developer->id,
+            'assignee_id' => $developer->id,
             'state' => TicketState::Open,
         ]);
         Ticket::factory()->create([
             'ticketable_id' => $unpublishedAchievement->id,
             'reporter_id' => $reporter->id,
-            'ticketable_author_id' => $developer->id,
+            'assignee_id' => $developer->id,
             'state' => TicketState::Open,
         ]);
         Ticket::factory()->create([
             'ticketable_id' => $unpublishedAchievement->id,
             'reporter_id' => $reporter2->id, // Use different reporter to avoid unique constraint.
-            'ticketable_author_id' => $developer->id,
+            'assignee_id' => $developer->id,
             'state' => TicketState::Open,
         ]);
 
@@ -1790,13 +1790,13 @@ describe('Open Tickets Props', function () {
         Ticket::factory()->create([
             'ticketable_id' => $achievement->id,
             'reporter_id' => $reporter->id,
-            'ticketable_author_id' => $developer->id,
+            'assignee_id' => $developer->id,
             'state' => TicketState::Open,
         ]);
         Ticket::factory()->create([
             'ticketable_id' => $achievement->id,
             'reporter_id' => $reporter2->id, // Use different reporter to avoid unique constraint.
-            'ticketable_author_id' => $developer->id,
+            'assignee_id' => $developer->id,
             'state' => TicketState::Resolved, // !!
         ]);
 
@@ -1833,7 +1833,7 @@ describe('Open Tickets Props', function () {
         Ticket::factory()->create([
             'ticketable_id' => $achievement->id,
             'reporter_id' => $reporter->id,
-            'ticketable_author_id' => $developer->id,
+            'assignee_id' => $developer->id,
             'state' => TicketState::Open,
         ]);
 
@@ -1841,7 +1841,7 @@ describe('Open Tickets Props', function () {
         Ticket::factory()->create([
             'ticketable_type' => TicketableType::Leaderboard->value,
             'ticketable_id' => $leaderboard->id,
-            'ticketable_author_id' => $developer->id,
+            'assignee_id' => $developer->id,
             'reporter_id' => $reporter->id,
             'state' => TicketState::Open,
         ]);
@@ -3613,6 +3613,33 @@ describe('Active Event Achievements', function () {
 
         // ACT
         $response = get(route('game.show', ['game' => $game]));
+
+        // ASSERT
+        $response->assertInertia(fn (Assert $page) => $page
+            ->has('activeEventAchievements', 1)
+            ->where('activeEventAchievements.0.achievementId', $sourceAchievement->id)
+            ->where('activeEventAchievements.0.userUnlocked', false)
+        );
+    });
+
+    it('given a subset achievement is in an active time-limited event, exposes the event to everyone', function () {
+        // ARRANGE
+        $system = System::factory()->create();
+        ['baseGame' => $baseGame, 'subsetGame' => $subsetGame] = createGameWithSubset(
+            $system,
+            'Dragon Quest III',
+            'Dragon Quest III [Subset - Bonus]'
+        );
+
+        $subsetCoreSet = GameAchievementSet::where('game_id', $subsetGame->id)
+            ->where('type', AchievementSetType::Core)
+            ->first();
+
+        $sourceAchievement = $subsetGame->achievements->first();
+        createActiveEventForSourceAchievement($sourceAchievement, now()->addWeek());
+
+        // ACT
+        $response = get(route('game.show', ['game' => $baseGame, 'set' => $subsetCoreSet->achievement_set_id]));
 
         // ASSERT
         $response->assertInertia(fn (Assert $page) => $page

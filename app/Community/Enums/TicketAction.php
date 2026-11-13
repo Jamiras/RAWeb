@@ -4,16 +4,23 @@ declare(strict_types=1);
 
 namespace App\Community\Enums;
 
+use Spatie\TypeScriptTransformer\Attributes\TypeScript;
+
+#[TypeScript]
 enum TicketAction: string
 {
     case ClosedMistaken = 'closed-mistaken';
     case Resolved = 'resolved';
     case Demoted = 'demoted';
     case NotEnoughInfo = 'not-enough-info';
+    case NoReplyFromReporter = 'no-reply-from-reporter';
     case WrongRom = 'wrong-rom';
     case Network = 'network';
     case UnableToReproduce = 'unable-to-reproduce';
     case UnableToDebug = 'unable-to-debug';
+    case AlreadyFixed = 'already-fixed';
+    case EmulatorProblem = 'emulator-problem';
+    case ManualUnlockRequest = 'manual-unlock-request';
     case ClosedOther = 'closed-other';
     case Request = 'request';
     case Reopen = 'reopen';
@@ -29,10 +36,14 @@ enum TicketAction: string
             self::Resolved => TicketResolution::Fixed,
             self::Demoted => TicketResolution::Demoted,
             self::NotEnoughInfo => TicketResolution::NotEnoughInformation,
+            self::NoReplyFromReporter => TicketResolution::NoReplyFromReporter,
             self::WrongRom => TicketResolution::WrongRom,
             self::Network => TicketResolution::NetworkProblems,
             self::UnableToReproduce => TicketResolution::UnableToReproduce,
             self::UnableToDebug => TicketResolution::UnableToDebug,
+            self::AlreadyFixed => TicketResolution::AlreadyFixed,
+            self::EmulatorProblem => TicketResolution::EmulatorProblem,
+            self::ManualUnlockRequest => TicketResolution::ManualUnlockRequest,
             self::ClosedOther => TicketResolution::Other,
             self::Request, self::Reopen => null,
         };

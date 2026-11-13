@@ -219,7 +219,7 @@ class Achievement extends BaseModel implements HasPermalink, HasVersionedTrigger
     }
 
     /**
-     * @return Collection<int, int>
+     * @return Collection<int, int<1, max>>
      */
     private static function affectedTicketUserIdsForCacheInvalidation(Achievement $achievement, bool $onlyTrashed = false): Collection
     {
@@ -231,8 +231,8 @@ class Achievement extends BaseModel implements HasPermalink, HasVersionedTrigger
 
         return $tickets
             ->whereIn('state', [TicketState::Open->value, TicketState::Request->value])
-            ->get(['ticketable_author_id', 'reporter_id'])
-            ->flatMap(fn (Ticket $ticket): array => [$ticket->ticketable_author_id, $ticket->reporter_id])
+            ->get(['assignee_id', 'reporter_id'])
+            ->flatMap(fn (Ticket $ticket): array => [$ticket->assignee_id, $ticket->reporter_id])
             ->filter()
             ->map(fn ($userId): int => (int) $userId)
             ->unique()
@@ -319,11 +319,6 @@ class Achievement extends BaseModel implements HasPermalink, HasVersionedTrigger
     public function getTicketableTitle(): string
     {
         return $this->title;
-    }
-
-    public function getTicketableUrl(): string
-    {
-        return $this->getCanonicalUrlAttribute();
     }
 
     public function getTicketableIconUrl(): string

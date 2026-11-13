@@ -14,6 +14,7 @@ use App\Platform\Controllers\Api\GameSetRequestApiController;
 use App\Platform\Controllers\Api\HubApiController;
 use App\Platform\Controllers\Api\SystemApiController;
 use App\Platform\Controllers\Api\TicketApiController;
+use App\Platform\Controllers\Api\TicketReporterUnlockApiController;
 use App\Platform\Controllers\Api\UserDisplayedBadgePreferenceApiController;
 use App\Platform\Controllers\Api\UserEventAwardTierPreferenceApiController;
 use App\Platform\Controllers\EventAwardEarnersController;
@@ -116,6 +117,17 @@ class RouteServiceProvider extends ServiceProvider
             // Route::get('game/{game}/players', [GamePlayerController::class, 'index'])->name('game.player.index');
             Route::get('game/random', [GameController::class, 'random'])->name('game.random');
 
+            /**
+             * @see Middleware\ValidateSignature::class
+             * These are deliberately unauthenticated routes that require a signature to use.
+             */
+            Route::get('ticket/{ticket}/no-longer-a-problem', [TicketController::class, 'noLongerAProblem'])
+                ->middleware(['inertia', 'signed'])
+                ->name('ticket.no-longer-a-problem');
+            Route::post('ticket/{ticket}/no-longer-a-problem', [TicketController::class, 'closeAsNoLongerAProblem'])
+                ->middleware('signed')
+                ->name('ticket.no-longer-a-problem.close');
+
             // Route::get('create', CreateController::class)->name('create');
             // Route::resource('developers', DeveloperController::class)->only('index');
 
@@ -171,6 +183,11 @@ class RouteServiceProvider extends ServiceProvider
 
                     Route::get('tickets', [TicketApiController::class, 'index'])->name('api.ticket.index');
                     Route::post('ticket', [TicketApiController::class, 'store'])->name('api.ticket.store');
+                    Route::patch('ticket/{ticket}/state', [TicketApiController::class, 'updateState'])->name('api.ticket.state.update');
+                    Route::post('ticket/{ticket}/claim', [TicketApiController::class, 'claim'])->name('api.ticket.claim.store');
+                    Route::delete('ticket/{ticket}/claim', [TicketApiController::class, 'releaseClaim'])->name('api.ticket.claim.destroy');
+                    Route::post('ticket/{ticket}/reporter-unlock', [TicketReporterUnlockApiController::class, 'store'])
+                        ->name('api.ticket.reporter-unlock.store');
 
                     Route::post('game/{game}/screenshots', [GameScreenshotApiController::class, 'store'])
                         ->middleware('throttle:10,1')
@@ -186,6 +203,9 @@ class RouteServiceProvider extends ServiceProvider
                     Route::get('achievement/{achievement}/tickets/create', [TicketController::class, 'create'])->name('achievement.tickets.create');
 
                     Route::get('tickets/mine', [TicketController::class, 'mine'])->name('tickets.mine');
+                    Route::get('tickets/subscribed', [TicketController::class, 'subscribed'])
+                        ->defaults('scope', TicketListScope::SubscribedBy->value)
+                        ->name('tickets.subscribed');
                     Route::get('tickets', [TicketController::class, 'index'])
                         ->defaults('scope', TicketListScope::All->value)
                         ->name('tickets.index');
@@ -209,7 +229,7 @@ class RouteServiceProvider extends ServiceProvider
                         ->defaults('scope', TicketListScope::ResolvedBy->value)
                         ->name('developer.tickets.resolved');
 
-                    Route::get('ticket2/{ticket}', [TicketController::class, 'show'])->name('ticket2.show');
+                    Route::get('ticket/{ticket}', [TicketController::class, 'show'])->name('ticket.show');
                 });
             });
         });

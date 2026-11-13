@@ -15,7 +15,7 @@ function renderSection(
       t_heading={'Waiting on you' as TranslatedString}
       {...props}
     />,
-    { pageProps: { sectionLimit, sections: [], attentionCount: 0 } },
+    { pageProps: { sectionLimit, sections: [], attentionCount: 0, can: {} } },
   );
 }
 
@@ -58,6 +58,45 @@ describe('Component: TicketInboxSection', () => {
     );
     expect(screen.getAllByText('First Blood').length).toBeGreaterThan(0);
     expect(screen.getAllByText('Second Wind').length).toBeGreaterThan(0);
+  });
+
+  it('given the user is a developer and a row has signal data attached to it, it shows the signal data', () => {
+    // ARRANGE
+    render<App.Platform.Data.TicketInboxPageProps>(
+      <TicketInboxSection
+        counterpartyColumnId="reporter"
+        t_heading={'Waiting on you' as TranslatedString}
+        section={createTicketInboxSection({
+          count: 1,
+          tickets: [
+            createTicketListEntry({
+              id: 1003,
+              createdAt: '2026-06-17T12:00:00Z',
+              signals: {
+                verdict: 'probably-not-defect',
+                kinds: ['many-recent-unlocks'],
+                unlockCount: 316,
+                windowStartedAt: '2026-06-14T12:00:00Z',
+                hasRecentLogicChange: true,
+                reporterEarnedAt: null,
+                accuracy: null,
+              },
+            }),
+          ],
+        })}
+      />,
+      {
+        pageProps: {
+          can: { viewTriageSignals: true },
+          sectionLimit: 8,
+          sections: [],
+          attentionCount: 0,
+        },
+      },
+    );
+
+    // ASSERT
+    expect(screen.getByRole('button', { name: 'Probably not a bug' })).toBeVisible();
   });
 
   it('given the count is above the section hard limit, shows a View all link', () => {
@@ -113,14 +152,14 @@ describe('Component: TicketInboxSection', () => {
 
   it('given a "gone" developer, does not show a profile link or hover link styling', () => {
     // ARRANGE
-    const author = createUser({ displayName: 'Banned', isGone: true });
+    const assignee = createUser({ displayName: 'Banned', isGone: true });
 
     // ACT
     renderSection({
       counterpartyColumnId: 'developer',
       section: createTicketInboxSection({
         count: 1,
-        tickets: [createTicketListEntry({ author })],
+        tickets: [createTicketListEntry({ assignee })],
       }),
     });
 
@@ -131,14 +170,14 @@ describe('Component: TicketInboxSection', () => {
 
   it('given an active developer, shows a profile link with hover link styling', () => {
     // ARRANGE
-    const author = createUser({ displayName: 'Active', isGone: false });
+    const assignee = createUser({ displayName: 'Active', isGone: false });
 
     // ACT
     renderSection({
       counterpartyColumnId: 'developer',
       section: createTicketInboxSection({
         count: 1,
-        tickets: [createTicketListEntry({ author })],
+        tickets: [createTicketListEntry({ assignee })],
       }),
     });
 

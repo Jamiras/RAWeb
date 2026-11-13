@@ -3,6 +3,7 @@
 declare(strict_types=1);
 
 use App\Community\Enums\TicketResolution;
+use App\Community\Enums\TicketSignalVerdict;
 use App\Models\Achievement;
 use App\Models\Emulator;
 use App\Models\Game;
@@ -35,6 +36,7 @@ function defaultTicketListFilterOptions(array $overrides = []): array
         'core' => '',
         'system' => 'all',
         'resolution' => 'all',
+        'signal' => 'all',
     ], $overrides);
 }
 
@@ -163,11 +165,11 @@ describe('applyFilters', function () {
         $otherAchievement = createTicketableAchievement($otherUser);
         $tickets = [
             'own' => Ticket::factory()->forAchievement($ownAchievement)->open()->create([
-                'ticketable_author_id' => $comparisonUser->id,
+                'assignee_id' => $comparisonUser->id,
                 'reporter_id' => $comparisonUser->id,
             ]),
             'other' => Ticket::factory()->forAchievement($otherAchievement)->open()->create([
-                'ticketable_author_id' => $otherUser->id,
+                'assignee_id' => $otherUser->id,
                 'reporter_id' => $otherUser->id,
             ]),
         ];
@@ -191,11 +193,11 @@ describe('applyFilters', function () {
         $reporter = User::factory()->create();
         $achievement = createTicketableAchievement($developer);
         $ticketA = Ticket::factory()->forAchievement($achievement)->open()->create([
-            'ticketable_author_id' => $developer->id,
+            'assignee_id' => $developer->id,
             'reporter_id' => $reporter->id,
         ]);
         $ticketB = Ticket::factory()->forAchievement($achievement)->open()->create([
-            'ticketable_author_id' => User::factory()->create()->id,
+            'assignee_id' => User::factory()->create()->id,
             'reporter_id' => User::factory()->create()->id,
         ]);
         $service = new TicketListService();
@@ -334,6 +336,26 @@ it('given tickets with and without a resolution, the resolution facet counts mat
     expect($counts['resolution'])->toEqual(['all' => 5, 'unable_to_reproduce' => 2, 'fixed' => 1]);
 });
 
+it('given tickets with and without a signal verdict, the signal facet counts match the list filter', function () {
+    // ARRANGE
+    $achievement = createTicketableAchievement();
+    Ticket::factory()->forAchievement($achievement)->open()->count(2)->create(['current_signal_verdict' => TicketSignalVerdict::ProbablyNotDefect]);
+    Ticket::factory()->forAchievement($achievement)->open()->create(['current_signal_verdict' => TicketSignalVerdict::ProbablyDefect]);
+    Ticket::factory()->forAchievement($achievement)->open()->create();
+    $service = new TicketListService();
+    $options = defaultTicketListFilterOptions(['signal' => 'probably-defect']);
+
+    // ACT
+    $counts = $service->getFacetCounts($options, Ticket::query(), [TicketListFilterKind::Signal]);
+
+    // ASSERT
+    expect($counts['signal'])->toEqual(['all' => 4, 'probably-not-defect' => 2, 'probably-defect' => 1, 'none' => 1]);
+    foreach (TicketListFilterKind::Signal->values() as $value) {
+        $filteredCount = $service->applyFilters(Ticket::query(), array_merge($options, ['signal' => $value]))->count();
+        expect($counts['signal'][$value])->toEqual($filteredCount);
+    }
+});
+
 it('given a status that does not allow a resolution, no resolution facet counts are inserted into page props', function () {
     // ARRANGE
     Ticket::factory()->forAchievement(createTicketableAchievement())->resolved()->create(['resolution' => TicketResolution::Fixed]);
@@ -354,19 +376,24 @@ it('given a status that does not allow a resolution, no resolution facet counts 
 it('given a facet filter, its counts always match the corresponding list filters', function (TicketListFilterKind $kind) {
     // ARRANGE
     $this->seed(RolesTableSeeder::class);
-    foreach ([Role::DEVELOPER, Role::DEVELOPER_JUNIOR, Role::DEVELOPER_RETIRED] as $role) {
-        $author = User::factory()->create();
-        $author->assignRole($role);
-        $authors[$role] = $author;
+
+    $developer = User::factory()->create();
+    $developer->assignRole(Role::DEVELOPER);
+    $juniorDeveloper = User::factory()->create();
+    $juniorDeveloper->assignRole(Role::DEVELOPER_JUNIOR);
+    $inactiveDeveloper = User::factory()->create();
+
+    foreach ([$developer, $juniorDeveloper, $inactiveDeveloper] as $author) {
         $achievement = createTicketableAchievement($author);
-        $achievement->is_promoted = $role !== Role::DEVELOPER_JUNIOR;
+        $achievement->is_promoted = $author !== $juniorDeveloper;
         $achievement->save();
-        Ticket::factory()->forAchievement($achievement)->open()->create(['ticketable_author_id' => $author->id]);
+        Ticket::factory()->forAchievement($achievement)->open()->create(['assignee_id' => $author->id]);
     }
     foreach ([LeaderboardState::Active, LeaderboardState::Unpromoted] as $state) {
         $leaderboard = Leaderboard::factory()->create(['game_id' => $achievement->game_id, 'state' => $state]);
-        Ticket::factory()->forLeaderboard($leaderboard)->open()->create(['ticketable_author_id' => $author->id]);
+        Ticket::factory()->forLeaderboard($leaderboard)->open()->create(['assignee_id' => $inactiveDeveloper->id]);
     }
+
     $service = new TicketListService();
     $options = defaultTicketListFilterOptions([$kind->value => $kind->values()[1]]);
 
@@ -376,10 +403,10 @@ it('given a facet filter, its counts always match the corresponding list filters
     // ASSERT
     if ($kind === TicketListFilterKind::DeveloperType) {
         expect($counts[$kind->value])->toEqual(['all' => 5, 'active' => 2, 'junior' => 1, 'inactive' => 3]);
-        $authors[Role::DEVELOPER]->assignRole(Role::DEVELOPER_JUNIOR);
+        $developer->assignRole(Role::DEVELOPER_JUNIOR);
         $overlappingRoles = $service->getFacetCounts($options, Ticket::query(), [$kind]);
         expect($overlappingRoles[$kind->value])->toEqual(['all' => 5, 'active' => 2, 'junior' => 2, 'inactive' => 3]);
-        $authors[Role::DEVELOPER]->removeRole(Role::DEVELOPER_JUNIOR);
+        $developer->removeRole(Role::DEVELOPER_JUNIOR);
     }
     foreach ($kind->values() as $value) {
         $expected = $service->applyFilters(Ticket::query(), array_merge($options, [$kind->value => $value]))->count();

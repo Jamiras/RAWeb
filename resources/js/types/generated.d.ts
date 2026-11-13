@@ -215,8 +215,10 @@ export type ModerationReportableType = 'Comment' | 'DirectMessage' | 'ForumTopic
 export type NewsCategory = 'achievement-set' | 'community' | 'events' | 'guide' | 'media' | 'site-release-notes' | 'technical';
 export type RankType = 'hardcore' | 'casual' | 'retro_points';
 export type SubscriptionSubjectType = 'ForumTopic' | 'UserWall' | 'GameWall' | 'Achievement' | 'Leaderboard' | 'GameTickets' | 'GameAchievements' | 'AchievementTicket' | 'GameScreenshotDecision' | 'AchievementSetRelease';
-export type TicketAction = 'closed-mistaken' | 'resolved' | 'demoted' | 'not-enough-info' | 'wrong-rom' | 'network' | 'unable-to-reproduce' | 'unable-to-debug' | 'closed-other' | 'request' | 'reopen';
-export type TicketResolution = 'fixed' | 'mistaken_report' | 'not_enough_information' | 'wrong_rom' | 'network_problems' | 'unable_to_reproduce' | 'unable_to_debug' | 'demoted' | 'other';
+export type TicketAction = 'closed-mistaken' | 'resolved' | 'demoted' | 'not-enough-info' | 'no-reply-from-reporter' | 'wrong-rom' | 'network' | 'unable-to-reproduce' | 'unable-to-debug' | 'already-fixed' | 'emulator-problem' | 'manual-unlock-request' | 'closed-other' | 'request' | 'reopen';
+export type TicketResolution = 'fixed' | 'mistaken_report' | 'not_enough_information' | 'no_reply_from_reporter' | 'wrong_rom' | 'network_problems' | 'unable_to_reproduce' | 'unable_to_debug' | 'already_fixed' | 'emulator_problem' | 'manual_unlock_request' | 'demoted' | 'other';
+export type TicketSignal = 'many-recent-unlocks' | 'earned-with-same-logic' | 'earned-after-report' | 'earned-after-logic-change' | 'no-recent-unlocks';
+export type TicketSignalVerdict = 'probably-not-defect' | 'probably-defect';
 export type TicketState = 'closed' | 'open' | 'resolved' | 'request' | 'quarantined';
 export type TicketType = 'did_not_cancel' | 'did_not_start' | 'did_not_submit' | 'did_not_trigger' | 'submitted_wrong_value' | 'triggered_at_wrong_time';
 export type TrendingReason = 'new-set' | 'revised-set' | 'gaining-traction' | 'renewed-interest' | 'many-more-players' | 'more-players';
@@ -428,6 +430,7 @@ roles?: App.Models.UserRole[];
 };
 export type UserPermissions = {
 authorizeForumTopicComments?: boolean;
+claimTicket?: boolean;
 createAchievementComments?: boolean;
 createAchievementSetClaims?: boolean;
 createForumTopicComments?: boolean;
@@ -438,6 +441,7 @@ createMessageThreads?: boolean;
 createModerationReports?: boolean;
 createOAuthClients?: boolean;
 createTicket?: boolean;
+createTicketComments?: boolean;
 createUserBetaFeedbackSubmission?: boolean;
 createUsernameChangeRequest?: boolean;
 deleteForumTopic?: boolean;
@@ -453,7 +457,9 @@ manageGameHashes?: boolean;
 manageGames?: boolean;
 manageGameSets?: boolean;
 manipulateApiKeys?: boolean;
+manuallyAwardAchievements?: boolean;
 quickEditAchievement?: boolean;
+releaseTicketClaim?: boolean;
 resetEntireAccount?: boolean;
 reviewAchievementSetClaims?: boolean;
 updateAchievementDescription?: boolean;
@@ -471,13 +477,14 @@ viewAchievementLogic?: boolean;
 viewAnyAchievementSetClaim?: boolean;
 viewAnyOAuthClients?: boolean;
 viewDeveloperInterest?: boolean;
+viewTriageSignals?: boolean;
 };
 }
 declare namespace App.Enums {
 export type ClientSupportLevel = 0 | 1 | 2 | 3 | 4 | 5 | 6 | 7;
 export type GameHashCompatibility = 'compatible' | 'incompatible' | 'untested' | 'patch-required';
 export type OAuthScope = 'data:read' | 'follows:read' | 'game-lists:read';
-export type PlayerGameActivityEventType = 'unlock' | 'rich-presence' | 'reset' | 'custom';
+export type PlayerGameActivityEventType = 'custom' | 'reset' | 'rich-presence' | 'ticket-created' | 'unlock';
 export type PlayerGameActivitySessionType = 'player-session' | 'reconstructed' | 'manual-unlock' | 'ticket-created' | 'reset';
 export type SetClaimChangeAction = 'create' | 'extend' | 'drop' | 'update';
 export type UserOS = 'Android' | 'iOS' | 'Linux' | 'macOS' | 'Windows';
@@ -526,7 +533,7 @@ initialPage: number;
 };
 }
 declare namespace App.Models {
-export type UserRole = 'root' | 'administrator' | 'release-manager' | 'game-hash-manager' | 'dev-compliance' | 'quality-assurance' | 'code-reviewer' | 'developer' | 'developer-junior' | 'artist' | 'writer' | 'game-editor' | 'play-tester' | 'moderator' | 'forum-manager' | 'ticket-manager' | 'manual-unlocker' | 'news-manager' | 'event-manager' | 'playtest-manager' | 'set-designer' | 'media-editor' | 'cheat-investigator' | 'founder' | 'architect' | 'engineer' | 'team-account' | 'community-manager' | 'developer-retired' | 'supporter';
+export type UserRole = 'root' | 'administrator' | 'release-manager' | 'game-hash-manager' | 'dev-compliance' | 'quality-assurance' | 'code-reviewer' | 'developer' | 'developer-junior' | 'artist' | 'writer' | 'game-editor' | 'play-tester' | 'moderator' | 'forum-manager' | 'ticket-manager' | 'manual-unlocker' | 'news-manager' | 'event-manager' | 'playtest-manager' | 'set-designer' | 'media-editor' | 'cheat-investigator' | 'founder' | 'engineer' | 'team-account' | 'community-manager' | 'supporter';
 }
 declare namespace App.Platform.Data {
 export type AchievementChangelogEntry = {
@@ -804,6 +811,7 @@ md5: string;
 name: string | null;
 labels?: Array<App.Platform.Data.GameHashLabel>;
 patchUrl?: string | null;
+source?: string | null;
 isMultiDisc?: boolean;
 };
 export type GameHashLabel = {
@@ -949,7 +957,7 @@ banner: App.Platform.Data.PageBanner | null;
 targetAchievementSetId: number | null;
 targetAchievementSetPlayersTotal: number | null;
 targetAchievementSetPlayersHardcore: number | null;
-userGameAchievementSetPreferences: Array<App.Platform.Data.UserGameAchievementSetPreference>;
+userGameAchievementSetPreferences: Record<number, App.Platform.Data.UserGameAchievementSetPreference>;
 activeEventAchievements?: Array<App.Platform.Data.ActiveEventAchievement>;
 screenshotUploadStatuses?: { [key: string]: App.Platform.Data.ScreenshotUploadTypeStatus };
 screenshotUploadConsistency?: App.Platform.Data.ScreenshotUploadConsistency | null;
@@ -1185,6 +1193,12 @@ persistenceCookieName: string;
 persistedViewPreferences: Record<string, any> | null;
 defaultDesktopPageSize: number;
 };
+export type TicketChangelogEntry = {
+type: App.Platform.Enums.TicketChangelogEntryType;
+createdAt: string;
+user: App.Data.User | null;
+resolution: App.Community.Enums.TicketResolution | null;
+};
 export type Ticket = {
 id: number;
 ticketableType: App.Platform.Enums.TicketableType;
@@ -1192,10 +1206,11 @@ state?: App.Community.Enums.TicketState;
 ticketable?: App.Platform.Data.Achievement | App.Platform.Data.Leaderboard | App.Platform.Data.Game;
 };
 export type TicketInboxPageProps = {
-user: App.Data.User;
 sections: Array<App.Platform.Data.TicketInboxSection>;
-sectionLimit: number;
 attentionCount: number;
+sectionLimit: number;
+user: App.Data.User;
+can: App.Data.UserPermissions;
 };
 export type TicketInboxSection = {
 kind: App.Platform.Enums.TicketInboxSectionKind;
@@ -1215,13 +1230,15 @@ ticketableId: number;
 ticketableTitle: string;
 ticketableBadgeUrl: string | null;
 game: App.Platform.Data.Game;
-author: App.Data.User | null;
+assignee: App.Data.User | null;
+isClaimed: boolean;
 reporter: App.Data.User | null;
 resolver: App.Data.User | null;
 emulator: App.Platform.Data.Emulator | null;
 emulatorVersion: string | null;
 emulatorCore: string | null;
 gameHash: App.Platform.Data.GameHash | null;
+signals?: App.Platform.Data.TicketSignals | null;
 };
 export type TicketListFilter = {
 kind: App.Platform.Enums.TicketListFilterKind;
@@ -1239,6 +1256,7 @@ defaultStatusFilter: App.Platform.Enums.TicketListStatusFilter;
 defaultSortParam: App.Platform.Enums.TicketListSortField | `-${App.Platform.Enums.TicketListSortField}`;
 hasStatusFilter: boolean;
 persistenceCookieName: string;
+can: App.Data.UserPermissions;
 persistedViewPreferences: Record<string, any> | null;
 game: App.Platform.Data.Game | null;
 achievement: App.Platform.Data.Achievement | null;
@@ -1253,11 +1271,18 @@ closed: number;
 quarantined: number;
 all: number;
 };
+export type TicketNoLongerAProblemPageProps = {
+ticketableTitle: string;
+gameTitle: string;
+canClose: boolean;
+closeUrl: string;
+};
 export type TicketRelatedEntry = {
 id: number;
 state: App.Community.Enums.TicketState;
 resolution: App.Community.Enums.TicketResolution | null;
 createdAt: string;
+ticketableTitle: string;
 };
 export type TicketReporterUnlock = {
 unlockedAt: string;
@@ -1269,15 +1294,39 @@ ticket: App.Platform.Data.TicketListEntry;
 achievement: App.Platform.Data.Achievement | null;
 leaderboard: App.Platform.Data.Leaderboard | null;
 ticketableDescription: string;
-hasMaintainer: boolean;
+maintainer: App.Data.User | null;
+isViewerReporter: boolean;
 can: App.Data.UserPermissions;
 relatedTickets: Array<App.Platform.Data.TicketRelatedEntry>;
+reporterGameTickets: Array<App.Platform.Data.TicketRelatedEntry>;
 reporterUnlock: App.Platform.Data.TicketReporterUnlock | null;
 unlocksSinceReported: number | null;
+logicChangedAfterReportAt: string | null;
 reportedTriggerVersion: number | null;
 currentTriggerVersion: number | null;
 reporterLeaderboardEntry: App.Platform.Data.LeaderboardEntry | null;
 leaderboardEntryCount: number | null;
+reportBody: string | null;
+comments: Array<App.Community.Data.Comment>;
+changelog: Array<App.Platform.Data.TicketChangelogEntry>;
+allowedTicketActions: Array<App.Community.Enums.TicketAction>;
+hasReporterHistoryAccess: boolean;
+autoCloseAt: string | null;
+claimExpiresAt: string | null;
+reporterActivity?: App.Platform.Data.PlayerGameActivity | null;
+};
+export type TicketSignalAccuracy = {
+ticketCount: number;
+correctCount: number;
+};
+export type TicketSignals = {
+verdict: App.Community.Enums.TicketSignalVerdict;
+kinds: Array<App.Community.Enums.TicketSignal>;
+unlockCount: number;
+windowStartedAt: string;
+hasRecentLogicChange: boolean;
+reporterEarnedAt: string | null;
+accuracy: App.Platform.Data.TicketSignalAccuracy | null;
 };
 export type UserCredits = {
 displayName: string;
@@ -1302,7 +1351,6 @@ export type AchievementAuthorTask = 'artwork' | 'design' | 'logic' | 'writing';
 export type AchievementChangelogEntryType = 'created' | 'deleted' | 'restored' | 'edited' | 'promoted' | 'demoted' | 'description-updated' | 'title-updated' | 'points-changed' | 'badge-updated' | 'embed-url-updated' | 'logic-updated' | 'moved-to-different-game' | 'type-set' | 'type-changed' | 'type-removed';
 export type AchievementPageTab = 'changelog' | 'comments' | 'tips' | 'unlocks';
 export type AchievementSetAuthorTask = 'artwork' | 'banner' | 'testing';
-export type UnlockMode = 0 | 1;
 export type AchievementSetType = 'core' | 'bonus' | 'challenge' | 'specialty' | 'exclusive' | 'will_be_bonus' | 'will_be_specialty' | 'will_be_challenge';
 export type EventState = 'active' | 'concluded' | 'evergreen';
 export type GameBadgeAttribution = 'live' | 'backfill_audit_log' | 'backfill_comment_heuristic' | 'backfill_current_canonical' | 'backfill_forum_comment';
@@ -1317,6 +1365,7 @@ export type GameScreenshotRejectionReason = 'wrong_game' | 'poor_quality' | 'dup
 export type GameScreenshotStatus = 'approved' | 'pending' | 'rejected' | 'replaced';
 export type GameSetRolePermission = 'view' | 'update';
 export type GameSetType = 'hub' | 'similar-games';
+export type UnlockMode = 0 | 1;
 export type GameSuggestionReason = 'common-players' | 'random' | 'revised' | 'shared-author' | 'shared-hub' | 'similar-game' | 'want-to-play';
 export type GlobalRankingMode = 'hardcore' | 'casual';
 export type GlobalRankingSortField = 'points' | 'points_weighted' | 'achievements_unlocked' | 'awards_count';
@@ -1329,10 +1378,11 @@ export type PlayerStatRankingKind = 'retail_beaten' | 'homebrew_beaten' | 'hacks
 export type ReleasedAtGranularity = 'day' | 'month' | 'year';
 export type ScreenshotReviewDecision = 'primary' | 'primary_keep_gallery' | 'gallery' | 'reject';
 export type ScreenshotType = 'title' | 'ingame' | 'completion';
-export type TicketCreationBlockReason = 'game_not_ticketable' | 'no_play_session';
-export type TicketInboxSectionKind = 'toResolve' | 'awaitingYourFeedback' | 'awaitingReporter' | 'reportedByYou' | 'resolvedByYou';
-export type TicketListFilterKind = 'type' | 'mode' | 'publishedStatus' | 'developerType' | 'developer' | 'reporter' | 'resolution' | 'system' | 'emulator' | 'core';
-export type TicketListScope = 'all' | 'game' | 'achievement' | 'assignedTo' | 'reportedBy' | 'awaitingReporter' | 'resolvedBy';
+export type TicketChangelogEntryType = 'resolved' | 'closed' | 'requested' | 'returned' | 'approved' | 'reopened' | 'reminded' | 'claimed' | 'claim-released' | 'claim-expired';
+export type TicketCreationBlockReason = 'no_play_session';
+export type TicketInboxSectionKind = 'toResolve' | 'awaitingYourFeedback' | 'awaitingReporter' | 'subscribedByYou' | 'reportedByYou' | 'resolvedByYou';
+export type TicketListFilterKind = 'type' | 'mode' | 'publishedStatus' | 'developerType' | 'developer' | 'reporter' | 'resolution' | 'signal' | 'system' | 'emulator' | 'core';
+export type TicketListScope = 'all' | 'game' | 'achievement' | 'assignedTo' | 'reportedBy' | 'subscribedBy' | 'awaitingReporter' | 'resolvedBy';
 export type TicketListSortField = 'createdAt' | 'state' | 'resolvedAt';
 export type TicketListStatusFilter = 'all' | 'unresolved' | 'open' | 'request' | 'resolved' | 'closed' | 'quarantined';
 export type TicketableType = 'achievement' | 'leaderboard' | 'game.rich-presence';

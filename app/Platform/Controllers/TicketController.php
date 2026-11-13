@@ -4,8 +4,10 @@ declare(strict_types=1);
 
 namespace App\Platform\Controllers;
 
+use App\Community\Enums\TicketAction;
 use App\Community\Enums\TicketState;
 use App\Data\UserData;
+use App\Data\UserPermissionsData;
 use App\Http\Controller;
 use App\Models\Achievement;
 use App\Models\Game;
@@ -16,12 +18,16 @@ use App\Platform\Actions\BuildTicketCreationDataAction;
 use App\Platform\Actions\BuildTicketInboxPagePropsAction;
 use App\Platform\Actions\BuildTicketListAction;
 use App\Platform\Actions\BuildTicketShowPagePropsAction;
+use App\Platform\Actions\ChangeTicketStateAction;
 use App\Platform\Data\AchievementData;
 use App\Platform\Data\GameData;
 use App\Platform\Data\TicketListPagePropsData;
+use App\Platform\Data\TicketNoLongerAProblemPagePropsData;
 use App\Platform\Requests\TicketListRequest;
 use App\Support\Concerns\HandlesResources;
+use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
+use Illuminate\Support\Facades\URL;
 use Inertia\Inertia;
 use Inertia\Response as InertiaResponse;
 use Symfony\Component\HttpFoundation\Response as HttpResponse;
@@ -66,7 +72,7 @@ class TicketController extends Controller
 
         $this->authorize('viewAny', [Ticket::class, $target]);
 
-        $props = (new BuildTicketInboxPagePropsAction())->execute($target);
+        $props = (new BuildTicketInboxPagePropsAction())->execute($target, $request->user());
 
         return Inertia::render('tickets/mine', $props);
     }
@@ -99,6 +105,13 @@ class TicketController extends Controller
         return $this->renderTicketList($request, 'user/[user]/tickets/resolved', $user);
     }
 
+    public function subscribed(TicketListRequest $request): InertiaResponse
+    {
+        $this->authorize('viewAny', Ticket::class);
+
+        return $this->renderTicketList($request, 'tickets/subscribed', $request->user());
+    }
+
     /*
      * TODO support all triggerables, eg: achievements, leaderboards, RP ...
      */
@@ -117,15 +130,17 @@ class TicketController extends Controller
             ->whereNotIn('state', [TicketState::Closed, TicketState::Resolved])
             ->first();
         if ($existingTicket) {
-            // TODO stop using Inertia::location() after ticket.show is migrated to React
-            return Inertia::location(route('ticket.show', ['ticket' => $existingTicket->id]));
+            return redirect()->route('ticket.show', ['ticket' => $existingTicket->id]);
         }
 
         $props = $buildTicketCreationData->execute($achievement, $request->user());
 
         // If for some reason there are no hashes or emulators associated with a
         // game, then it isn't possible to create tickets for its triggerables.
-        if (!count($props->gameHashes) || !count($props->emulators)) {
+        if (
+            !$achievement->game->getIsStandalone()
+            && (!count($props->gameHashes) || !count($props->emulators))
+        ) {
             return redirect(route('achievement.report-issue', ['achievement' => $achievement->id]));
         }
 
@@ -153,6 +168,35 @@ class TicketController extends Controller
         return Inertia::render('ticket/[ticket]', $props);
     }
 
+    /**
+     * The person who created the ticket will land here from a signed link in a
+     * reminder email. Opening the link itself must _never_ close the ticket.
+     * Mail scanners visit every link a message even if the user doesn't click on them.
+     */
+    public function noLongerAProblem(Ticket $ticket): InertiaResponse
+    {
+        abort_if(!$ticket->ticketable || !$ticket->reporter, 404);
+
+        $ticketableModel = $ticket->getTicketableModel();
+
+        return Inertia::render('ticket/[ticket]/no-longer-a-problem', new TicketNoLongerAProblemPagePropsData(
+            ticketableTitle: $ticketableModel->title,
+            gameTitle: $ticketableModel->getTicketableGame()->title,
+            canClose: $this->canReporterClose($ticket),
+            closeUrl: URL::temporarySignedRoute('ticket.no-longer-a-problem.close', now()->addDay(), ['ticket' => $ticket->id]),
+        ));
+    }
+
+    public function closeAsNoLongerAProblem(Ticket $ticket, ChangeTicketStateAction $changeTicketStateAction): JsonResponse
+    {
+        abort_if(!$ticket->ticketable || !$ticket->reporter, 404);
+        abort_if(!$this->canReporterClose($ticket), 409);
+
+        $changeTicketStateAction->execute($ticket, TicketAction::ClosedMistaken, $ticket->reporter);
+
+        return response()->json(['success' => true]);
+    }
+
     public function edit(Ticket $ticket): void
     {
     }
@@ -175,13 +219,13 @@ class TicketController extends Controller
         $scope = $request->getScope();
 
         $action = new BuildTicketListAction();
-        $result = $action->execute($scope, $target, $request);
+        $result = $action->execute($scope, $target, $request, $request->user());
 
         $props = new TicketListPagePropsData(
             scope: $scope,
             paginatedTickets: $result['paginatedTickets'],
             stateCounts: $result['stateCounts'],
-            availableFilters: $action->getAvailableFilters($scope, $scope->systemId($target)),
+            availableFilters: $action->getAvailableFilters($scope, $request->user(), $scope->systemId($target)),
             facetCounts: $result['facetCounts'],
             defaultStatusFilter: $scope->defaultStatusFilter(),
             defaultSortParam: $scope->defaultSortParam(),
@@ -197,8 +241,16 @@ class TicketController extends Controller
             user: $target instanceof User
                 ? UserData::fromUser($target)->include('id')
                 : null,
+            can: UserPermissionsData::fromUser($request->user())->include('viewTriageSignals'),
         );
 
         return Inertia::render($component, $props);
+    }
+
+    private function canReporterClose(Ticket $ticket): bool
+    {
+        return
+            $ticket->state->isOpen()
+            && $ticket->reporter->can('updateState', [$ticket, TicketAction::ClosedMistaken]);
     }
 }

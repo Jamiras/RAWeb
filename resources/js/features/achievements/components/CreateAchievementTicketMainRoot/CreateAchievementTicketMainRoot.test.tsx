@@ -1,3 +1,4 @@
+import { router } from '@inertiajs/react';
 import userEvent from '@testing-library/user-event';
 import axios from 'axios';
 import { route } from 'ziggy-js';
@@ -759,6 +760,57 @@ describe('Component: CreateAchievementTicketMainRoot', () => {
     });
   });
 
+  it('given there are no emulators or hashes to pick from, hides those fields and still allows the user to submit the form', async () => {
+    // ARRANGE
+    const postSpy = vi.spyOn(axios, 'post').mockResolvedValueOnce({ data: { ticketId: 123 } });
+
+    const achievement = createAchievement();
+
+    render<App.Platform.Data.CreateAchievementTicketPageProps>(
+      <CreateAchievementTicketMainRoot />,
+      {
+        pageProps: {
+          achievement,
+          emulators: [],
+          gameHashes: [],
+          auth: { user: createAuthenticatedUser({ points: 500, pointsSoftcore: 0 }) },
+          ziggy: createZiggyProps({ query: {} }),
+        },
+      },
+    );
+
+    expect(screen.queryByRole('combobox', { name: /emulator/i })).not.toBeInTheDocument();
+    expect(screen.queryByRole('textbox', { name: /emulator version/i })).not.toBeInTheDocument();
+    expect(
+      screen.queryByRole('combobox', { name: /supported game hash/i }),
+    ).not.toBeInTheDocument();
+
+    // ACT
+    await userEvent.click(screen.getByRole('combobox', { name: /issue/i }));
+    await userEvent.click(screen.getByRole('option', { name: /triggered at the wrong time/i }));
+    await userEvent.click(screen.getByRole('textbox', { name: /description/i }));
+    await userEvent.paste('The achievement unlocked before I finished the first journey.');
+    await userEvent.click(screen.getByRole('button', { name: /submit/i }));
+
+    // ASSERT
+    await waitFor(() => {
+      expect(postSpy).toHaveBeenCalledOnce();
+    });
+
+    expect(postSpy).toHaveBeenCalledWith(['api.ticket.store'], {
+      core: '',
+      description: 'The achievement unlocked before I finished the first journey.',
+      emulator: null,
+      emulatorVersion: null,
+      extra: null,
+      gameHashId: null,
+      issue: 'triggered_at_wrong_time',
+      mode: 'hardcore',
+      ticketableId: achievement.id,
+      ticketableModel: 'achievement',
+    });
+  });
+
   it('sends along data from the ?extra query param if that data is provided', async () => {
     // ARRANGE
     const postSpy = vi.spyOn(axios, 'post').mockResolvedValueOnce({ data: { ticketId: 123 } });
@@ -1180,8 +1232,7 @@ describe('Component: CreateAchievementTicketMainRoot', () => {
     // ARRANGE
     const mockTicketId = 456;
     vi.spyOn(axios, 'post').mockResolvedValueOnce({ data: { ticketId: mockTicketId } });
-    const locationHrefSpy = vi.spyOn(window.location, 'href', 'set').mockImplementation(() => {});
-    vi.useFakeTimers({ shouldAdvanceTime: true });
+    const visitSpy = vi.spyOn(router, 'visit').mockImplementation(vi.fn());
 
     const targetAchievement = createAchievement({
       id: 25,
@@ -1227,18 +1278,14 @@ Ticket: [ticket=456]`,
 
     expect(screen.getByRole('link', { name: /view your ticket/i })).toBeVisible();
     expect(route).toHaveBeenCalledWith('ticket.show', { ticket: mockTicketId });
-
-    await vi.advanceTimersByTimeAsync(2000);
-
-    expect(locationHrefSpy).not.toHaveBeenCalled();
+    expect(visitSpy).not.toHaveBeenCalled();
   });
 
-  it('given the user is submitting a "triggered at the wrong time" ticket, maintains the form and redirects to the ticket view on submit', async () => {
+  it('given the user is submitting a "triggered at the wrong time" ticket, maintains the form and visits the ticket page on submit', async () => {
     // ARRANGE
     const mockTicketId = 789;
     vi.spyOn(axios, 'post').mockResolvedValueOnce({ data: { ticketId: mockTicketId } });
-    const locationHrefSpy = vi.spyOn(window.location, 'href', 'set').mockImplementation(() => {});
-    vi.useFakeTimers({ shouldAdvanceTime: true });
+    const visitSpy = vi.spyOn(router, 'visit').mockImplementation(vi.fn());
 
     render<App.Platform.Data.CreateAchievementTicketPageProps>(
       <CreateAchievementTicketMainRoot />,
@@ -1257,8 +1304,9 @@ Ticket: [ticket=456]`,
     await fillOutAndSubmitTicketForm(/triggered at the wrong time/i);
 
     // ASSERT
-    await vi.advanceTimersByTimeAsync(2000);
-    expect(locationHrefSpy).toHaveBeenCalledWith(['ticket.show', { ticket: mockTicketId }]);
+    await waitFor(() => {
+      expect(visitSpy).toHaveBeenCalledWith(['ticket.show', { ticket: mockTicketId }]);
+    });
 
     expect(screen.queryByRole('heading', { name: /ticket submitted/i })).not.toBeInTheDocument();
     expect(screen.getByRole('button', { name: /submit/i })).toBeVisible();

@@ -3,10 +3,12 @@
 declare(strict_types=1);
 
 use App\Community\Enums\TicketResolution;
+use App\Community\Enums\TicketSignalVerdict;
 use App\Community\Enums\TicketState;
 use App\Models\Achievement;
 use App\Models\Emulator;
 use App\Models\Game;
+use App\Models\Role;
 use App\Models\System;
 use App\Models\Ticket;
 use App\Models\User;
@@ -17,6 +19,7 @@ use App\Platform\Enums\TicketListScope;
 use App\Platform\Enums\TicketListSortField;
 use App\Platform\Requests\TicketListRequest;
 use Carbon\Carbon;
+use Database\Seeders\RolesTableSeeder;
 use Illuminate\Foundation\Testing\LazilyRefreshDatabase;
 
 uses(LazilyRefreshDatabase::class);
@@ -50,7 +53,7 @@ function createTicketListFixture(int $ticketCount = 12): array
         $tickets[] = Ticket::factory()
             ->forAchievement($i % 2 === 0 ? $achievement : $otherAchievement)
             ->create([
-                'ticketable_author_id' => $developer->id,
+                'assignee_id' => $developer->id,
                 'reporter_id' => $reporter->id,
                 'resolver_id' => $isTerminal ? $resolver->id : null,
                 'state' => $state,
@@ -91,6 +94,7 @@ describe('scope default values', function () {
             TicketListRequest::create('/internal-api/tickets', 'GET', [
                 'filter' => ['emulator' => 'unknown'],
             ]),
+            viewer: null,
         );
 
         // ASSERT
@@ -111,7 +115,7 @@ describe('scope default values', function () {
         $otherGame = Game::factory()->create(['system_id' => System::factory()->create()->id]);
         $achievement = Achievement::factory()->promoted()->create(['game_id' => $game->id, 'user_id' => $developer->id]);
         $otherAchievement = Achievement::factory()->promoted()->create(['game_id' => $otherGame->id, 'user_id' => $developer->id]);
-        $attributes = ['ticketable_author_id' => $developer->id, 'reporter_id' => $reporter->id];
+        $attributes = ['assignee_id' => $developer->id, 'reporter_id' => $reporter->id];
 
         $oldest = Ticket::factory()->forAchievement($achievement)->open()->create([
             ...$attributes,
@@ -134,6 +138,7 @@ describe('scope default values', function () {
             TicketListScope::Game,
             $game,
             TicketListRequest::create('/internal-api/tickets', 'GET'),
+            viewer: null,
         );
 
         // ASSERT
@@ -152,17 +157,17 @@ describe('scope default values', function () {
         $otherAchievement = Achievement::factory()->promoted()->create(['game_id' => $game->id, 'user_id' => $otherDeveloper->id]);
 
         $assigned = Ticket::factory()->forAchievement($ownAchievement)->open()->create([
-            'ticketable_author_id' => $developer->id,
+            'assignee_id' => $developer->id,
             'reporter_id' => $reporter->id,
         ]);
 
         Ticket::factory()->forAchievement($ownAchievement)->closed()->create([
-            'ticketable_author_id' => $developer->id,
+            'assignee_id' => $developer->id,
             'reporter_id' => $reporter->id,
         ]);
 
         Ticket::factory()->forAchievement($otherAchievement)->open()->create([
-            'ticketable_author_id' => $otherDeveloper->id,
+            'assignee_id' => $otherDeveloper->id,
             'reporter_id' => $developer->id,
         ]);
 
@@ -171,6 +176,7 @@ describe('scope default values', function () {
             TicketListScope::AssignedTo,
             $developer,
             TicketListRequest::create('/internal-api/tickets', 'GET'),
+            viewer: null,
         );
 
         // ASSERT
@@ -184,7 +190,7 @@ describe('scope default values', function () {
         $reporter = User::factory()->create();
         $game = Game::factory()->create(['system_id' => System::factory()->create()->id]);
         $achievement = Achievement::factory()->promoted()->create(['game_id' => $game->id, 'user_id' => $user->id]);
-        $attributes = ['ticketable_author_id' => $user->id, 'reporter_id' => $reporter->id];
+        $attributes = ['assignee_id' => $user->id, 'reporter_id' => $reporter->id];
 
         $resolved = Ticket::factory()->forAchievement($achievement)->resolved()->create([
             ...$attributes,
@@ -213,6 +219,7 @@ describe('scope default values', function () {
             TicketListScope::ResolvedBy,
             $user,
             TicketListRequest::create('/internal-api/tickets', 'GET'),
+            viewer: null,
         );
 
         // ASSERT
@@ -227,7 +234,7 @@ describe('available filters', function () {
         $action = new BuildTicketListAction();
 
         // ACT
-        $filters = $action->getAvailableFilters($scope);
+        $filters = $action->getAvailableFilters($scope, viewer: null);
 
         // ASSERT
         expect(array_map(fn ($filter) => $filter->kind, $filters))->toEqual($expectedKinds);
@@ -258,7 +265,7 @@ describe('available filters', function () {
         System::factory()->create(['name' => 'Retired System', 'active' => false]);
 
         // ACT
-        $filters = (new BuildTicketListAction())->getAvailableFilters(TicketListScope::All);
+        $filters = (new BuildTicketListAction())->getAvailableFilters(TicketListScope::All, viewer: null);
 
         // ASSERT
         $systemFilter = collect($filters)->firstWhere('kind', TicketListFilterKind::System);
@@ -280,7 +287,7 @@ describe('available filters', function () {
         $otherEmulator->systems()->attach($otherSystem->id);
 
         // ACT
-        $filters = (new BuildTicketListAction())->getAvailableFilters(TicketListScope::Game, $system->id);
+        $filters = (new BuildTicketListAction())->getAvailableFilters(TicketListScope::Game, viewer: null, systemId: $system->id);
 
         // ASSERT
         $emulatorFilter = collect($filters)->firstWhere('kind', TicketListFilterKind::Emulator);
@@ -328,9 +335,63 @@ it('given a closed ticket with a resolution, includes the resolution value in pr
         TicketListScope::All,
         null,
         TicketListRequest::create('/tickets', 'GET', ['filter' => ['status' => 'closed']]),
+        viewer: null,
     );
 
     // ASSERT
     expect(entryIds($result))->toEqual([$ticket->id]);
     expect($result['paginatedTickets']->items[0]->resolution)->toEqual(TicketResolution::UnableToReproduce);
+});
+
+it('given a viewer who can see signal verdicts, the signal filter is available and usable', function () {
+    // ARRANGE
+    $this->seed(RolesTableSeeder::class);
+    $viewer = User::factory()->create();
+    $viewer->assignRole(Role::DEVELOPER);
+    $fixture = createTicketListFixture(0);
+    $flaggedTicket = Ticket::factory()->forAchievement($fixture['achievement'])->open()->create([
+        'current_signal_verdict' => TicketSignalVerdict::ProbablyNotDefect,
+    ]);
+    Ticket::factory()->forAchievement($fixture['achievement'])->open()->create();
+    $action = new BuildTicketListAction();
+
+    // ACT
+    $result = $action->execute(
+        TicketListScope::All,
+        null,
+        TicketListRequest::create('/tickets', 'GET', ['filter' => ['signal' => 'probably-not-defect']]),
+        viewer: $viewer,
+    );
+    $filters = $action->getAvailableFilters(TicketListScope::All, $viewer);
+
+    // ASSERT
+    expect(entryIds($result))->toEqual([$flaggedTicket->id]);
+    expect($result['facetCounts']['signal'])->toEqual(['all' => 2, 'probably-not-defect' => 1, 'none' => 1]);
+    expect(collect($filters)->pluck('kind'))->toContain(TicketListFilterKind::Signal);
+});
+
+it('given a viewer who cannot see signal verdicts, the signal filter is not available or usable', function () {
+    // ARRANGE
+    $viewer = User::factory()->create();
+    $fixture = createTicketListFixture(0);
+    $flaggedTicket = Ticket::factory()->forAchievement($fixture['achievement'])->open()->create([
+        'current_signal_verdict' => TicketSignalVerdict::ProbablyNotDefect,
+    ]);
+    $unflaggedTicket = Ticket::factory()->forAchievement($fixture['achievement'])->open()->create();
+    $action = new BuildTicketListAction();
+
+    // ACT
+    $result = $action->execute(
+        TicketListScope::All,
+        null,
+        TicketListRequest::create('/tickets', 'GET', ['filter' => ['signal' => 'probably-not-defect']]),
+        viewer: $viewer,
+    );
+    $filters = $action->getAvailableFilters(TicketListScope::All, $viewer);
+
+    // ASSERT
+    expect(entryIds($result))->toEqualCanonicalizing([$flaggedTicket->id, $unflaggedTicket->id]);
+    expect($result['stateCounts']->unresolved)->toEqual(2);
+    expect($result['facetCounts'])->not->toHaveKey('signal');
+    expect(collect($filters)->pluck('kind'))->not->toContain(TicketListFilterKind::Signal);
 });
